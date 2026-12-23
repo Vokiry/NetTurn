@@ -1,0 +1,314 @@
+/* ==========================================================================
+   VOKIRY DESIGN SYSTEM — CANONICAL TOKENS v1.0
+   Aesthetic: Swiss Obsidian (0px Architectural Matrix × Recessed OLED Materiality)
+   Default Palette: Glacial Harmony (Catppuccin Mocha · Sky Primary + Mauve Soul)
+   ========================================================================== */
+
+:root,
+[data-theme="glacial-harmony"] {
+  --vk-theme-id: "glacial-harmony";
+  color-scheme: dark;
+
+  /* ------------------------------------------------------------------------
+     1. RGB Channels (for theme-accurate alpha tints without hardcoded values)
+     ------------------------------------------------------------------------ */
+  --vk-oled-rgb:      11, 11, 19;
+  --vk-crust-rgb:     17, 17, 27;
+  --vk-mantle-rgb:    24, 24, 37;
+  --vk-base-rgb:      30, 30, 46;
+  --vk-surface0-rgb:  49, 50, 68;
+  --vk-surface1-rgb:  69, 71, 90;
+  --vk-text-rgb:      205, 214, 244;
+
+  --vk-accent-rgb:    137, 220, 235; /* Sky #89dceb */
+  --vk-accent2-rgb:   116, 199, 236; /* Sapphire #74c7ec */
+  --vk-soul-rgb:      203, 166, 247; /* Mauve #cba6f7 */
+  --vk-telemetry-rgb: 148, 226, 213; /* Teal #94e2d5 */
+  --vk-success-rgb:   166, 227, 161; /* Green #a6e3a1 */
+  --vk-warning-rgb:   249, 226, 175; /* Yellow #f9e2af */
+  --vk-danger-rgb:    243, 139, 168; /* Red #f38ba8 */
+
+  /* ------------------------------------------------------------------------
+     2. 6-Layer Mocha Surface Elevation Ladder (90% of visual budget)
+     ------------------------------------------------------------------------ */
+  --vk-surface-oled:          #0b0b13; /* L-1: Recessed displays, lyrics, logs, code */
+  --vk-surface-canvas:        #11111b; /* L0:  Crust — outer chassis / page canvas */
+  --vk-surface-panel:         #181825; /* L1:  Mantle — standard grid cells, chrome */
+  --vk-surface-elevated:      #1e1e2e; /* L2:  Base — hero cells, active overlays, modals */
+  --vk-surface-control:       #313244; /* L3:  Surface0 — keycaps, inputs, tracks */
+  --vk-surface-control-hover: #45475a; /* L4:  Surface1 — hovered controls */
+
+  /* Translucent Broadcast / Overlay Surfaces */
+  --vk-surface-overlay:       rgba(var(--vk-mantle-rgb), 0.92);
+  --vk-surface-header:        rgba(var(--vk-crust-rgb), 0.78);
+  --vk-surface-glass:         rgba(var(--vk-mantle-rgb), 0.84);
+
+  /* Machined Surface Gradients */
+  --vk-grad-cell:       linear-gradient(180deg, #1b1b2a 0%, #151521 100%);
+  --vk-grad-cell-hover: linear-gradient(180deg, #212133 0%, #171725 100%);
+  --vk-grad-hero:
+    radial-gradient(ellipse 82% 62% at 15% 0%, rgba(var(--vk-accent-rgb), 0.085), transparent 65%),
+    radial-gradient(ellipse 65% 55% at 92% 100%, rgba(var(--vk-soul-rgb), 0.065), transparent 65%),
+    linear-gradient(180deg, #1e1e2e 0%, #161623 100%);
+  --vk-grad-keycap:     linear-gradient(180deg, rgba(var(--vk-surface0-rgb), 0.62) 0%, rgba(var(--vk-base-rgb), 0.86) 100%);
+  --vk-grad-beam:       linear-gradient(90deg, var(--vk-accent) 0%, rgba(var(--vk-accent-rgb), 0.52) 45%, rgba(var(--vk-soul-rgb), 0.55) 78%, transparent 100%);
+  --vk-grad-brand:      linear-gradient(135deg, var(--vk-accent) 0%, var(--vk-accent-deep) 55%, var(--vk-soul) 100%);
+
+  /* ------------------------------------------------------------------------
+     3. Text Hierarchy (WCAG AA+ on dark Mocha surfaces)
+     ------------------------------------------------------------------------ */
+  --vk-text-primary:   #cdd6f4; /* Text — headings, primary copy */
+  --vk-text-secondary: #bac2de; /* Subtext1 — readable body / emphasis */
+  --vk-text-muted:     #a6adc8; /* Subtext0 — secondary copy, descriptions */
+  --vk-text-dim:       #7f849c; /* Overlay1 — mono labels, indices, timestamps */
+  --vk-text-faint:     #6c7086; /* Overlay0 — inactive icons, disabled hints */
+  --vk-text-on-accent: #11111b; /* High-contrast ink on solid Sky / Text fills */
+
+  /* ------------------------------------------------------------------------
+     4. Glacial Harmony Accent & Semantic Roles (7% tints / 2% Sky / 1% Mauve)
+     ------------------------------------------------------------------------ */
+  --vk-accent:           #89dceb; /* Primary Signal: focus, active nav, progress, CTAs */
+  --vk-accent-deep:      #74c7ec; /* Sapphire: hover / bar depth */
+  --vk-accent-tint:      rgba(var(--vk-accent-rgb), 0.12);
+  --vk-accent-subtle:    rgba(var(--vk-accent-rgb), 0.07);
+  --vk-accent-border:    rgba(var(--vk-accent-rgb), 0.45);
+
+  --vk-soul:             #cba6f7; /* Harmony Soul: author identity, tags, beam tail, VIP */
+  --vk-soul-tint:        rgba(var(--vk-soul-rgb), 0.12);
+  --vk-soul-subtle:      rgba(var(--vk-soul-rgb), 0.07);
+  --vk-soul-border:      rgba(var(--vk-soul-rgb), 0.42);
+
+  --vk-telemetry:        #94e2d5; /* Engineering / Audio / Hardware companion */
+  --vk-telemetry-tint:   rgba(var(--vk-telemetry-rgb), 0.11);
+
+  /* Strict Functional Status Colors (NEVER decorative) */
+  --vk-success:          #a6e3a1;
+  --vk-success-tint:     rgba(var(--vk-success-rgb), 0.12);
+  --vk-warning:          #f9e2af;
+  --vk-warning-tint:     rgba(var(--vk-warning-rgb), 0.12);
+  --vk-danger:           #f38ba8;
+  --vk-danger-tint:      rgba(var(--vk-danger-rgb), 0.12);
+
+  /* ------------------------------------------------------------------------
+     5. Hairline Seams, Specular Highlights & Depth
+     ------------------------------------------------------------------------ */
+  --vk-seam:           rgba(var(--vk-text-rgb), 0.095);
+  --vk-seam-strong:    rgba(var(--vk-text-rgb), 0.19);
+  --vk-seam-hover:     rgba(var(--vk-accent-rgb), 0.48);
+  --vk-specular-top:   rgba(var(--vk-text-rgb), 0.065);
+  --vk-hover-wash:     rgba(var(--vk-text-rgb), 0.04);
+
+  --vk-shadow-oled:     inset 0 2px 10px rgba(0, 0, 0, 0.72), 0 1px 0 rgba(var(--vk-text-rgb), 0.04);
+  --vk-shadow-elevated: 0 14px 36px rgba(5, 5, 11, 0.56);
+  --vk-glow-accent:     0 0 22px rgba(var(--vk-accent-rgb), 0.22);
+
+  /* ------------------------------------------------------------------------
+     6. Typography — Native Cyrillic Trio
+     ------------------------------------------------------------------------ */
+  --vk-font-display: 'Unbounded', 'Geologica', sans-serif;
+  --vk-font-sans:    'Geologica', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --vk-font-mono:    'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Modular Scale */
+  --vk-text-2xs:  10px;  /* Compact dock / micro badges */
+  --vk-text-xs:   11px;  /* Mono labels, indices, timestamps */
+  --vk-text-sm:   13px;  /* Secondary UI, dense controls */
+  --vk-text-base: 15px;  /* Body copy, chat, editorial prose */
+  --vk-text-md:   17px;  /* Lead paragraphs, card emphasis */
+  --vk-text-lg:   21px;  /* Card headings (Geologica) */
+  --vk-text-xl:   28px;  /* Section titles (Geologica / Unbounded) */
+  --vk-text-2xl:  40px;  /* Page H1 (Unbounded) */
+  --vk-text-3xl:  54px;  /* Hero display / OBS cards (Unbounded) */
+  --vk-text-hero: 80px;  /* OBS countdown / splash (Unbounded / Mono) */
+
+  --vk-track-display: -0.04em;
+  --vk-track-heading: -0.025em;
+  --vk-track-mono:     0.07em;
+
+  /* ------------------------------------------------------------------------
+     7. Geometry & Spatial Rhythm (4px base grid, strict 0px Swiss Obsidian)
+     ------------------------------------------------------------------------ */
+  --vk-radius:       0px;
+  --vk-border-w:     1px;
+  --vk-rail-w:       3px; /* Semantic left/top signal rail */
+
+  --vk-space-1:   4px;
+  --vk-space-2:   8px;
+  --vk-space-3:   12px;
+  --vk-space-4:   16px;
+  --vk-space-5:   20px;
+  --vk-space-6:   24px;
+  --vk-space-8:   32px;
+  --vk-space-10:  40px;
+  --vk-space-12:  48px;
+  --vk-space-16:  64px;
+
+  --vk-safe-area: 32px;
+  --vk-touch-min: 44px;
+  --vk-cell-pad:  22px; /* Overridden by context density modes */
+
+  /* ------------------------------------------------------------------------
+     8. Motion — "Calm & Reactive"
+     ------------------------------------------------------------------------ */
+  --vk-dur-fast:   140ms;
+  --vk-dur-normal: 220ms;
+  --vk-dur-scene:  380ms;
+  --vk-ease:       cubic-bezier(0.33, 1, 0.68, 1);
+  --vk-pulse:      2.8s;
+
+  /* Z-Index Architecture */
+  --vk-z-bg:         0;
+  --vk-z-content:    10;
+  --vk-z-chrome:     30;
+  --vk-z-overlay:    60;
+  --vk-z-modal:      100;
+  --vk-z-toast:      140;
+
+  /* ------------------------------------------------------------------------
+     9. Backward-Compatibility Aliases (OBS-Templates & custom-alice drop-in)
+     ------------------------------------------------------------------------ */
+  --color-base:             var(--vk-surface-canvas);
+  --color-surface:          var(--vk-surface-panel);
+  --color-surface-raised:   var(--vk-surface-control);
+  --color-surface-header:   var(--vk-surface-header);
+  --color-surface-inset:    var(--vk-surface-oled);
+  --color-overlay:          var(--vk-surface-overlay);
+  --color-accent:           var(--vk-accent);
+  --color-accent-secondary: var(--vk-telemetry);
+  --color-accent-tertiary:  var(--vk-soul);
+  --color-accent-dim:       var(--vk-accent-border);
+  --color-accent-tint:      var(--vk-accent-tint);
+  --color-accent-subtle:    var(--vk-accent-subtle);
+  --color-text:             var(--vk-text-primary);
+  --color-muted:            var(--vk-text-muted);
+  --color-success:          var(--vk-success);
+  --color-warning:          var(--vk-warning);
+  --color-danger:           var(--vk-danger);
+  --color-border:           var(--vk-seam-strong);
+  --color-border-faint:     var(--vk-seam);
+  --color-border-hover:     var(--vk-seam-hover);
+  --font-display:           var(--vk-font-display);
+  --font-interface:         var(--vk-font-mono);
+  --font-chat:              var(--vk-font-sans);
+  --radius-panel:           var(--vk-radius);
+}
+
+/* ==========================================================================
+   ALTERNATE THEME PRESETS
+   ========================================================================== */
+
+/* 2. Mocha Sky Pure (Monochromatic Glacial) */
+[data-theme="mocha-sky"] {
+  --vk-theme-id: "mocha-sky";
+  --vk-accent-rgb:    137, 220, 235;
+  --vk-accent2-rgb:   116, 199, 236;
+  --vk-soul-rgb:      116, 199, 236;
+  --vk-accent:        #89dceb;
+  --vk-accent-deep:   #74c7ec;
+  --vk-soul:          #74c7ec;
+}
+
+/* 3. Mocha Teal (Legacy OBS-Templates compatibility preset) */
+[data-theme="mocha-teal"] {
+  --vk-theme-id: "mocha-teal";
+  --vk-accent-rgb:    148, 226, 213;
+  --vk-accent2-rgb:   137, 220, 235;
+  --vk-soul-rgb:      203, 166, 247;
+  --vk-accent:        #94e2d5;
+  --vk-accent-deep:   #89dceb;
+  --vk-soul:          #cba6f7;
+}
+
+/* 4. Mocha Mauve (Deep Editorial Harmony) */
+[data-theme="mocha-mauve"] {
+  --vk-theme-id: "mocha-mauve";
+  --vk-accent-rgb:    203, 166, 247;
+  --vk-accent2-rgb:   180, 190, 254;
+  --vk-soul-rgb:      137, 220, 235;
+  --vk-accent:        #cba6f7;
+  --vk-accent-deep:   #b4befe;
+  --vk-soul:          #89dceb;
+}
+
+/* 5. Catppuccin Latte — Glacial Light (Optional reading mode for vokiry.tech) */
+[data-theme="latte-glacial"],
+.light {
+  --vk-theme-id: "latte-glacial";
+  color-scheme: light;
+
+  --vk-oled-rgb:      220, 224, 232;
+  --vk-crust-rgb:     230, 233, 239;
+  --vk-mantle-rgb:    239, 241, 245;
+  --vk-base-rgb:      255, 255, 255;
+  --vk-surface0-rgb:  204, 208, 218;
+  --vk-surface1-rgb:  188, 192, 204;
+  --vk-text-rgb:      76, 79, 105;
+
+  --vk-accent-rgb:    4, 165, 229;   /* Latte Sky #04a5e5 */
+  --vk-accent2-rgb:   32, 159, 181;  /* Latte Sapphire #209fb5 */
+  --vk-soul-rgb:      136, 57, 239;  /* Latte Mauve #8839ef */
+  --vk-telemetry-rgb: 23, 146, 153;  /* Latte Teal #179299 */
+  --vk-success-rgb:   64, 160, 43;   /* Latte Green #40a02b */
+  --vk-warning-rgb:   223, 142, 29;  /* Latte Yellow #df8e1d */
+  --vk-danger-rgb:    210, 15, 57;   /* Latte Red #d20f39 */
+
+  --vk-surface-oled:          #e2e6ee;
+  --vk-surface-canvas:        #eff1f5;
+  --vk-surface-panel:         #f7f8fb;
+  --vk-surface-elevated:      #ffffff;
+  --vk-surface-control:       #e6e9ef;
+  --vk-surface-control-hover: #dce0e8;
+
+  --vk-surface-overlay:       rgba(247, 248, 251, 0.94);
+  --vk-surface-header:        rgba(239, 241, 245, 0.88);
+  --vk-surface-glass:         rgba(255, 255, 255, 0.86);
+
+  --vk-grad-cell:       linear-gradient(180deg, #fafbfe 0%, #f3f5f9 100%);
+  --vk-grad-cell-hover: linear-gradient(180deg, #ffffff 0%, #f6f8fc 100%);
+  --vk-grad-hero:
+    radial-gradient(ellipse 80% 60% at 15% 0%, rgba(4, 165, 229, 0.08), transparent 65%),
+    radial-gradient(ellipse 65% 55% at 92% 100%, rgba(136, 57, 239, 0.06), transparent 65%),
+    linear-gradient(180deg, #ffffff 0%, #f5f7fb 100%);
+  --vk-grad-keycap:     linear-gradient(180deg, #ffffff 0%, #eaedf4 100%);
+
+  --vk-text-primary:   #4c4f69;
+  --vk-text-secondary: #5c5f77;
+  --vk-text-muted:     #6c6f85;
+  --vk-text-dim:       #7c7f93;
+  --vk-text-faint:     #9ca0b0;
+  --vk-text-on-accent: #ffffff;
+
+  --vk-accent:           #04a5e5;
+  --vk-accent-deep:      #209fb5;
+  --vk-soul:             #8839ef;
+  --vk-telemetry:        #179299;
+  --vk-success:          #40a02b;
+  --vk-warning:          #df8e1d;
+  --vk-danger:           #d20f39;
+
+  --vk-seam:           rgba(76, 79, 105, 0.12);
+  --vk-seam-strong:    rgba(76, 79, 105, 0.22);
+  --vk-seam-hover:     rgba(4, 165, 229, 0.55);
+  --vk-specular-top:   rgba(255, 255, 255, 0.85);
+  --vk-hover-wash:     rgba(76, 79, 105, 0.045);
+
+  --vk-shadow-oled:     inset 0 2px 6px rgba(76, 79, 105, 0.14);
+  --vk-shadow-elevated: 0 12px 30px rgba(76, 79, 105, 0.10);
+  --vk-glow-accent:     0 0 18px rgba(4, 165, 229, 0.20);
+}
+
+/* ==========================================================================
+   CONTEXT DENSITY MODES (Editorial Web / OBS Broadcast / Hardware Cockpit)
+   ========================================================================== */
+[data-density="editorial"] {
+  --vk-cell-pad: 26px;
+}
+
+[data-density="broadcast"] {
+  --vk-cell-pad: 16px;
+  --vk-surface-overlay: rgba(var(--vk-crust-rgb), 0.93);
+}
+
+[data-density="cockpit"] {
+  --vk-cell-pad: 14px;
+}

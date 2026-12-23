@@ -21,6 +21,8 @@ type WorkerPool struct {
 	cfg         Config
 	callPool    *vk.CallPool
 	workers     []*Worker
+	supervising []atomic.Bool
+	relayIPs    map[string]struct{}
 	flowTable   *protocol.FlowTable[*Worker]
 	onPacket    PacketHandler
 	obfs        protocol.ObfsType
@@ -44,12 +46,14 @@ func NewWorkerPool(cfg Config, callPool *vk.CallPool, obfs protocol.ObfsType, on
 	}
 
 	return &WorkerPool{
-		cfg:       cfg,
-		callPool:  callPool,
-		workers:   make([]*Worker, cfg.NumWorkers),
-		flowTable: protocol.NewFlowTable[*Worker](protocol.DefaultFlowTTL),
-		obfs:      obfs,
-		onPacket:  onPacket,
+		cfg:         cfg,
+		callPool:    callPool,
+		workers:     make([]*Worker, cfg.NumWorkers),
+		supervising: make([]atomic.Bool, cfg.NumWorkers),
+		relayIPs:    make(map[string]struct{}),
+		flowTable:   protocol.NewFlowTable[*Worker](protocol.DefaultFlowTTL),
+		obfs:        obfs,
+		onPacket:    onPacket,
 	}
 }
 
@@ -63,6 +67,7 @@ func (p *WorkerPool) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("pool: failed to get initial turn credentials: %w", err)
 	}
+	p.recordRelayAddr(creds.ServerAddr)
 
 	gateDelay := time.Duration(p.cfg.AllocateGateMs) * time.Millisecond
 
@@ -189,6 +194,15 @@ func (p *WorkerPool) getLiveWorkers() []*Worker {
 }
 
 func (p *WorkerPool) superviseWorker(id int) {
+	if id < 0 || id >= len(p.supervising) {
+		return
+	}
+	// Предотвращаем одновременный запуск нескольких супервизоров для одного воркера.
+	if !p.supervising[id].CompareAndSwap(false, true) {
+		return
+	}
+	defer p.supervising[id].Store(false)
+
 	select {
 	case <-p.ctx.Done():
 		return
@@ -196,6 +210,10 @@ func (p *WorkerPool) superviseWorker(id int) {
 	}
 
 	p.mu.Lock()
+	if !p.isStarted.Load() || id >= len(p.workers) {
+		p.mu.Unlock()
+		return
+	}
 	oldW := p.workers[id]
 	if oldW != nil {
 		oldW.Close()
@@ -206,6 +224,7 @@ func (p *WorkerPool) superviseWorker(id int) {
 	if err != nil {
 		return
 	}
+	p.recordRelayAddr(creds.ServerAddr)
 
 	newW, err := NewWorker(id, p.cfg.PeerAddr, p.cfg.Password, p.obfs, p.handleWorkerPacket)
 	if err != nil {
@@ -213,12 +232,47 @@ func (p *WorkerPool) superviseWorker(id int) {
 	}
 
 	p.mu.Lock()
+	if !p.isStarted.Load() || id >= len(p.workers) {
+		p.mu.Unlock()
+		newW.Close()
+		return
+	}
 	p.workers[id] = newW
 	p.mu.Unlock()
 
 	if err := newW.Start(p.ctx, creds, p.cfg.UseTCP); err == nil {
+		// Регистрируем переподключённый воркер на сервере и запускаем циклы чтения/keepalive.
+		if ip, hErr := newW.HandshakeRawConf(p.cfg.DeviceID, p.cfg.Password, p.cfg.MTU); hErr == nil && ip != "" {
+			p.mu.Lock()
+			if p.assignedIP == "" {
+				p.assignedIP = ip
+			}
+			p.mu.Unlock()
+		}
+		newW.StartLoops()
 		p.activeCount.Add(1)
 	}
+}
+
+func (p *WorkerPool) recordRelayAddr(addr string) {
+	if addr == "" {
+		return
+	}
+	p.mu.Lock()
+	p.relayIPs[addr] = struct{}{}
+	p.mu.Unlock()
+}
+
+// RelayAddrs возвращает список адресов TURN-релеев, использованных пулом (для защиты маршрутов от петли).
+func (p *WorkerPool) RelayAddrs() []string {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+
+	out := make([]string, 0, len(p.relayIPs))
+	for addr := range p.relayIPs {
+		out = append(out, addr)
+	}
+	return out
 }
 
 func (p *WorkerPool) watchdogLoop() {

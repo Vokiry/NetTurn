@@ -75,8 +75,12 @@ func NewHTTPClient(dnsServer string, profile BrowserProfile) *HTTPClient {
 		}
 
 		// Для доменов VK отдаются несколько IP, один из которых (93.186.237.1) часто не отвечает на TLS.
-		// Отфильтровываем сбойный IP в пользу рабочего пула (95.213.56.1 и др.).
-		ips, err := net.LookupHost(host)
+		// Используем dialer.Resolver (если задан кастомный -dns), а не системный net.LookupHost.
+		resolver := dialer.Resolver
+		if resolver == nil {
+			resolver = net.DefaultResolver
+		}
+		ips, err := resolver.LookupHost(ctx, host)
 		if err == nil && len(ips) > 1 {
 			for _, ip := range ips {
 				if ip == "93.186.237.1" {

@@ -1,0 +1,187 @@
+name: CI & Auto Release
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test-go:
+    name: Go Tests (race)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          cache: true
+
+      - name: Run Go unit tests
+        run: go test -race -v ./...
+
+  build-linux:
+    name: Build Linux (amd64)
+    needs: test-go
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          cache: true
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ui-slint
+
+      - name: Install Linux UI build deps (Slint)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libfontconfig1-dev \
+            libfreetype-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libgl1-mesa-dev \
+            pkg-config
+
+      - name: Build Go binaries (Linux)
+        run: |
+          mkdir -p dist/linux-amd64
+          go build -ldflags="-s -w" -o dist/linux-amd64/netturn-host ./cmd/netturn-host
+          go build -ldflags="-s -w" -o dist/linux-amd64/netturn-client ./cmd/netturn-client
+          go build -ldflags="-s -w" -o dist/linux-amd64/netturn-server ./cmd/netturn-server
+
+      - name: Build Slint UI (Linux)
+        working-directory: ui-slint
+        run: |
+          cargo build --release
+          cp target/release/netturn-ui ../dist/linux-amd64/netturn-ui
+
+      - name: Package Linux archive
+        run: |
+          cd dist/linux-amd64
+          tar -czf ../netturn-linux-amd64.tar.gz *
+          cd ..
+          sha256sum netturn-linux-amd64.tar.gz > netturn-linux-amd64.tar.gz.sha256
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: netturn-linux-amd64
+          path: |
+            dist/netturn-linux-amd64.tar.gz
+            dist/netturn-linux-amd64.tar.gz.sha256
+
+  build-windows:
+    name: Build Windows (amd64)
+    needs: test-go
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          cache: true
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ui-slint
+
+      - name: Build Go binaries (Windows)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/windows-amd64 | Out-Null
+          go build -ldflags="-s -w" -o dist/windows-amd64/netturn-host.exe ./cmd/netturn-host
+          go build -ldflags="-s -w" -o dist/windows-amd64/netturn-client.exe ./cmd/netturn-client
+
+      - name: Build Slint UI (Windows)
+        working-directory: ui-slint
+        shell: pwsh
+        run: |
+          cargo build --release
+          Copy-Item target/release/netturn-ui.exe ../dist/windows-amd64/netturn-ui.exe
+
+      - name: Package Windows archive
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/windows-amd64/* -DestinationPath dist/netturn-windows-amd64.zip -Force
+          $hash = (Get-FileHash dist/netturn-windows-amd64.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  netturn-windows-amd64.zip" | Out-File -Encoding ascii dist/netturn-windows-amd64.zip.sha256
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: netturn-windows-amd64
+          path: |
+            dist/netturn-windows-amd64.zip
+            dist/netturn-windows-amd64.zip.sha256
+
+  release:
+    name: Create Auto-Release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [ build-linux, build-windows ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Compute release tag & metadata
+        id: meta
+        run: |
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          TAG="v0.1.${{ github.run_number }}-${SHORT_SHA}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "commit_msg=${COMMIT_MSG}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "NetTurn ${{ steps.meta.outputs.tag }}"
+          prerelease: true
+          generate_release_notes: true
+          body: |
+            Автоматическая сборка коммита `${{ steps.meta.outputs.short_sha }}`: **${{ steps.meta.outputs.commit_msg }}**
+
+            ### Состав релиза
+            - **Linux (`netturn-linux-amd64.tar.gz`)**: `netturn-host`, `netturn-ui` (Slint), `netturn-client`, `netturn-server`
+            - **Windows (`netturn-windows-amd64.zip`)**: `netturn-host.exe`, `netturn-ui.exe` (Slint), `netturn-client.exe`
+          files: |
+            release-assets/*

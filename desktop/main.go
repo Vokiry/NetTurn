@@ -32,7 +32,7 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		BackgroundColour: &options.RGBA{R: 11, G: 15, B: 25, A: 1}, // Deep obsidian dark
+		BackgroundColour: &options.RGBA{R: 17, G: 17, B: 27, A: 1}, // Mocha Crust #11111b
 		OnStartup:        app.startup,
 		OnShutdown:       app.shutdown,
 		Bind: []interface{}{

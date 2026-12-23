@@ -53,6 +53,7 @@ type Server struct {
 	byRemote   map[string]*clientSession
 	byIP       map[string][]*clientSession
 	ipByDevice map[string]string
+	downSeq    map[string]*protocol.OutSeq
 	ipCounter  atomic.Uint32
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -83,6 +84,7 @@ func main() {
 		byRemote:   make(map[string]*clientSession),
 		byIP:       make(map[string][]*clientSession),
 		ipByDevice: make(map[string]string),
+		downSeq:    make(map[string]*protocol.OutSeq),
 		ctx:        ctx,
 		cancel:     cancel,
 	}
@@ -97,6 +99,7 @@ func main() {
 
 	// 2. Настройка NAT (iptables MASQUERADE) и MSS Clamping
 	srv.setupFirewall()
+	defer srv.cleanupFirewall()
 
 	// 3. Запуск UDP слушателя
 	lAddr, err := net.ResolveUDPAddr("udp", *listenFlag)
@@ -151,15 +154,40 @@ func (s *Server) setupTun(name string) (rawtun.TunDevice, error) {
 	return tun, nil
 }
 
+func ensureIptablesRule(table string, checkArgs, addArgs []string) {
+	if exec.Command("iptables", checkArgs...).Run() != nil {
+		_ = exec.Command("iptables", addArgs...).Run()
+	}
+}
+
 func (s *Server) setupFirewall() {
 	_ = os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0644)
 
-	_ = exec.Command("iptables", "-t", "nat", "-I", "POSTROUTING", "1", "-s", clientSubnet, "-j", "MASQUERADE").Run()
-	_ = exec.Command("iptables", "-I", "FORWARD", "1", "-s", clientSubnet, "-j", "ACCEPT").Run()
-	_ = exec.Command("iptables", "-I", "FORWARD", "1", "-d", clientSubnet, "-j", "ACCEPT").Run()
-	_ = exec.Command("iptables", "-t", "mangle", "-A", "FORWARD", "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu").Run()
+	ensureIptablesRule("nat",
+		[]string{"-t", "nat", "-C", "POSTROUTING", "-s", clientSubnet, "-j", "MASQUERADE"},
+		[]string{"-t", "nat", "-I", "POSTROUTING", "1", "-s", clientSubnet, "-j", "MASQUERADE"},
+	)
+	ensureIptablesRule("filter",
+		[]string{"-C", "FORWARD", "-s", clientSubnet, "-j", "ACCEPT"},
+		[]string{"-I", "FORWARD", "1", "-s", clientSubnet, "-j", "ACCEPT"},
+	)
+	ensureIptablesRule("filter",
+		[]string{"-C", "FORWARD", "-d", clientSubnet, "-j", "ACCEPT"},
+		[]string{"-I", "FORWARD", "1", "-d", clientSubnet, "-j", "ACCEPT"},
+	)
+	ensureIptablesRule("mangle",
+		[]string{"-t", "mangle", "-C", "FORWARD", "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu"},
+		[]string{"-t", "mangle", "-A", "FORWARD", "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu"},
+	)
 
 	log.Println("[NetTurn Server] NAT rules & TCP MSS Clamping applied")
+}
+
+func (s *Server) cleanupFirewall() {
+	_ = exec.Command("iptables", "-t", "nat", "-D", "POSTROUTING", "-s", clientSubnet, "-j", "MASQUERADE").Run()
+	_ = exec.Command("iptables", "-D", "FORWARD", "-s", clientSubnet, "-j", "ACCEPT").Run()
+	_ = exec.Command("iptables", "-D", "FORWARD", "-d", clientSubnet, "-j", "ACCEPT").Run()
+	_ = exec.Command("iptables", "-t", "mangle", "-D", "FORWARD", "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu").Run()
 }
 
 func (s *Server) allocateClientIP() string {
@@ -243,12 +271,11 @@ func (s *Server) handleRawConf(remote net.Addr, sess *clientSession, req string)
 	if len(parts) >= 1 && parts[0] != "" {
 		deviceID = parts[0]
 	}
-	if len(parts) >= 2 {
-		pass := parts[1]
-		if pass != s.password {
-			_, _ = s.conn.WriteTo([]byte("DENIED:wrong_password"), remote)
-			return
+	if len(parts) < 2 || parts[1] != s.password {
+		if wire, err := protocol.WrapPacket(s.key, []byte("DENIED:wrong_password"), sess.obfsCfg, sess.obfsState); err == nil {
+			_, _ = s.conn.WriteTo(wire, remote)
 		}
+		return
 	}
 
 	sess.deviceID = deviceID
@@ -313,21 +340,33 @@ func (s *Server) downlinkLoop() {
 
 		s.sessionsMu.RLock()
 		workers := s.byIP[dstIP]
+		var targetSess *clientSession
+		if len(workers) > 0 {
+			idx := int(rr.Add(1) % uint32(len(workers)))
+			targetSess = workers[idx]
+		}
+		seqGen := s.downSeq[dstIP]
 		s.sessionsMu.RUnlock()
 
-		if len(workers) == 0 {
+		if targetSess == nil || targetSess.remoteAddr == nil {
 			continue
 		}
 
-		// Выбираем активный воркер устройства
-		idx := int(rr.Add(1) % uint32(len(workers)))
-		targetSess := workers[idx]
+		if seqGen == nil {
+			s.sessionsMu.Lock()
+			seqGen = s.downSeq[dstIP]
+			if seqGen == nil {
+				seqGen = &protocol.OutSeq{}
+				s.downSeq[dstIP] = seqGen
+			}
+			s.sessionsMu.Unlock()
+		}
 
-		wire, err := protocol.WrapPacket(s.key, pkt, targetSess.obfsCfg, targetSess.obfsState)
-		if err == nil && targetSess.remoteAddr != nil {
-			wn, wErr := s.conn.WriteTo(wire, targetSess.remoteAddr)
-			log.Printf("[NetTurn Server] Downlink to %s -> worker %s: wrote %d bytes (err=%v)",
-				dstIP, targetSess.remoteAddr.String(), wn, wErr)
+		// Оборачиваем downlink в RA-кадр, чтобы клиентский ReorderBuffer корректно восстанавливал порядок пакетов.
+		framed := protocol.EncodeRAFrame(seqGen.Next(), pkt)
+		wire, err := protocol.WrapPacket(s.key, framed, targetSess.obfsCfg, targetSess.obfsState)
+		if err == nil {
+			_, _ = s.conn.WriteTo(wire, targetSess.remoteAddr)
 		}
 	}
 }

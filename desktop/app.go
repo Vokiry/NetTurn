@@ -7,20 +7,24 @@ import (
 
 	"github.com/Vokiry/NetTurn/core"
 	"github.com/Vokiry/NetTurn/core/eventbus"
+	"github.com/Vokiry/NetTurn/core/host"
 	"github.com/Vokiry/NetTurn/core/network"
+	"github.com/Vokiry/NetTurn/core/pairing"
 	"github.com/Vokiry/NetTurn/core/vk"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // App представляет собой основной мост между UI (React/TS) и ядром туннеля Go.
 type App struct {
-	ctx       context.Context
-	engine    *core.Engine
-	bus       *eventbus.Bus
-	routeMgr  *network.RouteManager
-	config    core.EngineConfig
-	mu        sync.Mutex
-	isStarted bool
+	ctx        context.Context
+	engine     *core.Engine
+	bus        *eventbus.Bus
+	routeMgr   *network.RouteManager
+	hostStore  *host.Store
+	hostDaemon *host.Daemon
+	config     core.EngineConfig
+	mu         sync.Mutex
+	isStarted  bool
 }
 
 // NewApp инициализирует приложение.
@@ -55,6 +59,90 @@ func (a *App) startup(ctx context.Context) {
 
 func (a *App) shutdown(ctx context.Context) {
 	a.StopTunnel()
+	a.StopHostDaemon()
+}
+
+// StartHostDaemon запускает встроенный Zero-VPS NetTurn Host (Linux + Windows).
+func (a *App) StartHostDaemon() (host.Status, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if a.hostStore == nil {
+		st, err := host.LoadOrCreateStore("")
+		if err != nil {
+			return host.Status{}, err
+		}
+		a.hostStore = st
+	}
+	if a.hostDaemon == nil {
+		a.hostDaemon = host.NewDaemon(a.hostStore)
+	}
+	if err := a.hostDaemon.Start(context.Background()); err != nil {
+		return host.Status{}, err
+	}
+	return a.hostDaemon.Status(), nil
+}
+
+// StopHostDaemon останавливает встроенный NetTurn Host.
+func (a *App) StopHostDaemon() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if a.hostDaemon != nil {
+		a.hostDaemon.Stop()
+		a.hostDaemon = nil
+	}
+}
+
+// GetHostStatus возвращает статус домашнего хоста для UI.
+func (a *App) GetHostStatus() host.Status {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if a.hostDaemon != nil {
+		return a.hostDaemon.Status()
+	}
+	return host.Status{Running: false}
+}
+
+// PairDeviceResult возвращается в UI при привязке нового телефона.
+type PairDeviceResult struct {
+	Device    *pairing.AuthorizedDevice `json:"device"`
+	InviteURI string                    `json:"invite_uri"`
+}
+
+// AddAuthorizedDevice добавляет новое устройство и возвращает netturn:// URI для QR-кода.
+func (a *App) AddAuthorizedDevice(name string) (*PairDeviceResult, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if a.hostStore == nil {
+		st, err := host.LoadOrCreateStore("")
+		if err != nil {
+			return nil, err
+		}
+		a.hostStore = st
+	}
+	dev, uri, err := a.hostStore.AddDevice(name)
+	if err != nil {
+		return nil, err
+	}
+	return &PairDeviceResult{Device: dev, InviteURI: uri}, nil
+}
+
+// RevokeAuthorizedDevice отзывает доступ конкретного устройства.
+func (a *App) RevokeAuthorizedDevice(deviceID string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if a.hostStore == nil {
+		st, err := host.LoadOrCreateStore("")
+		if err != nil {
+			return err
+		}
+		a.hostStore = st
+	}
+	return a.hostStore.RevokeDevice(deviceID)
 }
 
 // GetDefaultConfig возвращает конфигурацию по умолчанию.
@@ -86,7 +174,12 @@ func (a *App) StartTunnel(cfg core.EngineConfig) error {
 
 		if cfg.EnableRouting {
 			_ = a.routeMgr.ProtectIP(cfg.Peer)
-			_ = a.routeMgr.EnableTunnelRoutes()
+			for _, relayAddr := range a.engine.RelayAddrs() {
+				_ = a.routeMgr.ProtectIP(relayAddr)
+			}
+			if rErr := a.routeMgr.EnableTunnelRoutes(); rErr != nil {
+				wailsruntime.EventsEmit(a.ctx, "tunnel_error", fmt.Sprintf("routing error: %v", rErr))
+			}
 		}
 	}()
 

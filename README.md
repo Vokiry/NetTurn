@@ -1,136 +1,86 @@
-# NetTurn
+# NetTurn // Home
 
-<div align="center">
+> **Кроссплатформенный (Linux + Windows) Zero-VPS туннель с headless-демоном, сквозным шифрованием `ChaCha20-Poly1305 AEAD` и нативным Slint UI в дизайн-системе Vokiry `Swiss Obsidian`.**
 
-> **Высокопроизводительный туннель следующего поколения через распределённую WebRTC TURN-инфраструктуру медиа-серверов VK Calls.**
-
-[![Go Version](https://img.shields.io/badge/Go-1.23%2B-00ADD8?style=flat&logo=go)](https://go.dev/)
-[![Linux Desktop](https://img.shields.io/badge/Platform-Linux%20Desktop-FCC624?style=flat&logo=linux&logoColor=black)](https://kernel.org)
-[![Android](https://img.shields.io/badge/Platform-Android-3DDC84?style=flat&logo=android&logoColor=white)](https://android.com)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-
-[Возможности](#-ключевые-возможности) • [Как это работает](#-как-это-работает) • [Архитектура](#-архитектура-и-стек) • [Быстрый старт](#-быстрый-старт) • [Техническая документация](#-техническая-документация)
-
-</div>
+[![Go](https://img.shields.io/badge/Go-1.23%2B-89dceb?style=flat)](https://go.dev/)
+[![Rust + Slint](https://img.shields.io/badge/UI-Slint%20(Rust)-cba6f7?style=flat)](https://slint.dev/)
+[![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows-94e2d5?style=flat)](#быстрый-старт)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-a6e3a1.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
 ---
 
-## 📖 Обзор проекта
+## Что умеет NetTurn Home
 
-**NetTurn** объединяет лучшие архитектурные находки и UX-решения проектов **WDTT** (*amurcanov*), **qWDTT** (*SpaceNeuroX*), **VK TURN Proxy Desktop** (*mayitnick*) и **FFWDTT** (*ELKAPY*) в единое, быстрое и отказоустойчивое решение.
-
-Технология базируется на использовании распределённой инфраструктуры звонков ВКонтакте (**VK Calls WebRTC / TURN Relays** — `calls.okcdn.ru`, IP-диапазоны `91.231.x.x`, `90.156.x.x`). Клиент подключается к публичным релеям VK Calls в качестве анонимного участника группового звонка, инкапсулирует системный сетевой трафик в RTP-контейнеры с криптографической маскировкой `ChaCha20-Poly1305 AEAD` и передаёт его на собственный VPS-сервер.
-
-Для операторов связи и систем ТСПУ (DPI) такое соединение **неотличимо от обычного голосового или видеозвонка** внутри экосистемы VK, на которую не распространяются ограничения и троттлинг.
-
----
-
-## 🌟 Ключевые возможности
-
-### 🚀 Высокопроизводительный движок RawTun (Zero-Overhead)
-- **Прямая инкапсуляция IP**: трафик из виртуального адаптера (`/dev/net/tun` на Linux или `VpnService fd` на Android) сразу шифруется `ChaCha20-Poly1305 AEAD` с заголовком RTP v2. В отличие от ранних решений, полностью отсутствует двойное шифрование и оверхед WireGuard/DTLS.
-- **Анти-джиттер и Flow Affinity (5-tuple hashing)**: пакеты одного TCP-соединения закрепляются за одним воркером, предотвращая нарушение очередности (TCP Out-of-Order) и коллапс окна `cwnd`.
-- **RA-Multipath Framing**: сквозная нумерация пакетов и кольцевой буфер переупорядочивания со stall-таймаутом 40 мс.
-- **Каскадный пул воркеров**: группы воркеров (по 9 потоков) с распределенным запуском исключают ошибку `TURN 486 (Quota Exceeded)`.
-
-### 🛡️ Безупречная маршрутизация и устойчивость
-- **Защита от петель (Routing Loop Prevention)**: определение физического шлюза и создание точечных `/32` маршрутов к VPS и релеям OKCDN. Глобальный перехват трафика через префиксы `0.0.0.0/1` и `128.0.0.0/1` (не ломает системную таблицу маршрутов).
-- **Адаптивный сетевой страж (Adaptive Sleep Watcher)**: непрерывное зондирование шлюза. При смене Wi-Fi ↔ LTE или выходе из спящего режима клиент мгновенно адаптирует маршруты без разрыва туннеля.
-- **Интеллектуальный Bypass-движок**: вычитание CIDR-сетей и доменов из глобального туннеля.
-
-### 🧩 Трехуровневое решение VK Smart Captcha
-1. **Уровень 1 (Автономный Go)**: вычисление SHA-256 Proof-of-Work и автоматическое прохождение проверок `captchaNotRobot` в Go без открытия браузера.
-2. **Уровень 2 (Headless WebView)**: скрытый контекст с эмуляцией поведения пользователя и подменой отпечатков.
-3. **Уровень 3 (Интерактивный UI)**: всплывающее диалоговое окно (Linux) или нативное Push-уведомление (Android) для мгновенного ручного решения в 1 клик.
-
-### 🌐 Встроенный сетевой мост (Dual LAN Bridge & mDNS)
-- **Единый порт (`24066`)**: автоматическое определение протокола по первому байту рукопожатия (`0x05` ➔ SOCKS5, иначе ➔ HTTP CONNECT).
-- **Раздача на любые устройства**: подключение Smart TV, консолей и других ПК в домашней сети без установки клиентского софта.
-- **Локальный mDNS**: доступ по удобному адресу `http://netturn.local:24066` и динамический QR-код.
+- **Zero-VPS архитектура (`netturn-host`)**: работает прямо на домашнем ПК (Linux / Windows) в user-space **без `root` и `iptables`**.
+- **Headless-режим + локальный IPC API (`127.0.0.1:24067`)**: минимальный фоновый демон (`netturn-host -headless`), защищённый Bearer-токеном из `host.json`.
+- **Два режима выхода на хосте**:
+  - `direct` — прямой выход через домашнюю сеть;
+  - `upstream` — каскад через уже запущенный на ПК `SOCKS5` / `HTTP CONNECT` прокси.
+- **Мульти-провайдерный слой `core/relay/`**: приоритетный перебор и автопереключение между транспортами (`VK Calls` → `Яндекс Телемост`).
+- **Индивидуальные ключи устройств + Zero-VPS Pairing**: каждое устройство получает собственный `DeviceID` и секрет, передаваемый через компактную ссылку `netturn://v1/...` и QR-код; доступ любого устройства можно отозвать в 1 клик.
+- **Нативный Slint Desktop UI (`ui-slint/`)**:
+  - Дизайн по брендбуку **Vokiry `Swiss Obsidian` / `Glacial Harmony`** (`0px` углы, `1px`-сетка, Catppuccin Mocha, `Sky #89dceb` + `Mauve #cba6f7`, утопленные `#0b0b13` OLED-панели).
+  - Запуск/остановка хоста, живые счётчики трафика (`RX/TX`) и потоков, генерация QR-кода + копирование URI, настройка ссылок VK Calls / Телемост и проверка каналов в реальном времени.
+- **CI и авто-релизы**: [`.github/workflows/release.yml`](.github/workflows/release.yml) запускает `go test -race ./...` и автоматически собирает архивы под **Linux (`amd64`)** и **Windows (`amd64`)** с SHA256-суммами после каждого коммита в `main`.
 
 ---
 
-## 📐 Архитектура и стек
+## Структура проекта
 
-```
-                                [Сетевой трафик]
-                                        │
-                    ┌───────────────────┴───────────────────┐
-                    ▼                                       ▼
-       [Linux Desktop: /dev/net/tun]             [Android: VpnService fd]
-                    │                                       │
-                    └───────────────────┬───────────────────┘
-                                        ▼
-                           ┌─────────────────────────┐
-                           │ NetTurn Core Engine (Go)│
-                           │  - Flow Affinity (5-tpl)│
-                           │  - RA-Framing (seq)     │
-                           │  - WRAP ChaCha20 AEAD   │
-                           │  - RTP v2 Container     │
-                           └────────────┬────────────┘
-                                        │
-                                        ▼ (Pion TURN UDP/TCP)
-                           [VK Calls Relays (OKCDN)]
-                           (calls.okcdn.ru / 91.231.x)
-                                        │
-                                        ▼
-                           ┌─────────────────────────┐
-                           │    NetTurn VPS Server   │
-                           │  - Unwrap & Reorder     │
-                           │  - TUN iface netturn0   │
-                           │  - iptables NAT & MSS   │
-                           └────────────┬────────────┘
-                                        │
-                                        ▼
-                                 [Внешний Интернет]
-```
-
-### Стек технологий
-| Компонент | Технологии |
+| Каталог | Назначение |
 | :--- | :--- |
-| **Ядро (Core Engine)** | **Go 1.23+** (`pion/turn`, `golang.org/x/crypto`, `bogdanfinn/tls-client`) |
-| **Linux Desktop** | Нативный `/dev/net/tun`, GUI на **Wails v2** (React + TS + Tailwind), трей `libayatana-appindicator` |
-| **Android** | **Kotlin**, **Jetpack Compose**, Android `VpnService`, интеграция ядра через JNI / Gomobile |
-| **VPS Сервер** | Демон `netturn-server` (Go), `iptables MASQUERADE` + TCP MSS Clamping, Systemd |
+| [`cmd/netturn-host`](cmd/netturn-host) | Кроссплатформенный `headless`-демон домашнего хоста (Linux + Windows) |
+| [`cmd/netturn-client`](cmd/netturn-client) | Клиент (поддерживает Zero-VPS режим `-invite "netturn://v1/..."` и legacy VPS режим) |
+| [`cmd/netturn-server`](cmd/netturn-server) | Опциональный VPS-демон (Linux TUN + NAT) |
+| [`ui-slint`](ui-slint) | Нативный Desktop UI на Rust + Slint (`Swiss Obsidian`) |
+| [`core/host`](core/host) | Конфигурация `host.json`, user-space `ExitDialer`, мультиплексор туннеля и IPC API |
+| [`core/homeclient`](core/homeclient) | Клиентский транспорт по `netturn://v1/...` + локальный Dual SOCKS5/HTTP прокси |
+| [`core/relay`](core/relay) | Интерфейс `RelayProvider`, адаптеры `vk-calls` и `telemost`, failover `Manager` |
+| [`core/pairing`](core/pairing) | Генерация `AuthorizedDevice`, кодирование/декодирование `netturn://v1/...` |
+| [`core/crypto`](core/crypto) / [`core/protocol`](core/protocol) | `HKDF-SHA256`, `ChaCha20-Poly1305 AEAD`, RTP v2 контейнер, `RA`-фрейминг |
 
 ---
 
-## 🚀 Быстрый старт
+## Быстрый старт
 
-### 1. Серверная часть (VPS)
-Установка на чистый сервер (Ubuntu 22.04/24.04, Debian 12):
+### 1. Сборка хоста и клиента (Linux / Windows)
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Vokiry/NetTurn/main/server/deploy/deploy.sh)
-```
-
-### 2. Консольный клиент (Linux CLI)
-```bash
-# Сборка CLI-клиента
+go build -o netturn-host ./cmd/netturn-host
 go build -o netturn-client ./cmd/netturn-client
+```
 
-# Выдача сетевых прав бинарнику (без запуска от root)
-sudo setcap cap_net_admin,cap_net_raw+ep ./netturn-client
+### 2. Запуск домашнего хоста и привязка устройства
+```bash
+# Добавить устройство и получить ссылку netturn://v1/...
+./netturn-host -add-device "My Phone"
 
-# Запуск туннеля
-./netturn-client -peer YOUR_VPS_IP:56003 -password YOUR_PASSWORD -vk-link "https://vk.com/call/join/..."
+# Запустить хост в минимальном headless-режиме
+./netturn-host -headless
+```
+
+Или запустите нативный **Slint UI** (управляет `netturn-host`, рисует QR-код и проверяет каналы):
+```bash
+cd ui-slint
+cargo run --release
+```
+
+### 3. Подключение клиента (Zero-VPS, без root)
+```bash
+./netturn-client -invite "netturn://v1/..." -bridge 127.0.0.1:24066
+```
+После подключения на `127.0.0.1:24066` поднимается локальный Dual Proxy (**SOCKS5 + HTTP CONNECT**).
+
+---
+
+## Тестирование
+
+```bash
+go test -race ./...
+cd ui-slint && cargo check
 ```
 
 ---
 
-## 📚 Техническая документация
+## Лицензия
 
-Для разработчиков и контрибьюторов подготовлена подробная внутренняя документация:
-
-- 🏗️ **[Архитектура системы (ARCHITECTURE.md)](docs/ARCHITECTURE.md)** — структура модулей, интерфейсы и жизненный цикл компонентов.
-- 📡 **[Сетевой протокол (PROTOCOL.md)](docs/PROTOCOL.md)** — формат RTP v2 контейнера, Nonce-генерация, RA-фрейминг и хэндшейк `RAWCONF`/`RAWCHAL`.
-- 🔑 **[Интеграция с VK Calls и капча (VK_INTEGRATION.md)](docs/VK_INTEGRATION.md)** — 4-этапная авторизация, эмуляция браузерных отпечатков и SHA-256 PoW.
-- 🔀 **[Маршрутизация и отказоустойчивость (ROUTING.md)](docs/ROUTING.md)** — защита от петель, изоляция `/32`, префиксы `/1`, Adaptive Sleep Watcher.
-- 🗺️ **[Пошаговый план разработки (ROADMAP.md)](docs/ROADMAP.md)** — дорожная карта проекта и контрольные точки готовности.
-
----
-
-## 📜 Лицензия и дисклеймер
-
-Проект разрабатывается исключительно в образовательных, исследовательских и ознакомительных целях для изучения протоколов WebRTC, STUN/TURN, сетевой инкапсуляции и криптографических примитивов.
-
-Проект распространяется под свободной лицензией **GNU General Public License v3.0 (GPL v3)**.
+Распространяется под лицензией **GNU General Public License v3.0 (GPL v3)**.

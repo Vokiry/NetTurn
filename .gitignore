@@ -8,6 +8,14 @@
 bin/
 build/
 dist/
+/netturn-client
+/netturn-host
+/netturn-server
+/netturn-ui
+/desktop/netturn-desktop
+
+# Rust / Slint UI
+ui-slint/target/
 
 # Test and coverage artifacts
 *.out

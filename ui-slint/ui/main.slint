@@ -1,0 +1,847 @@
+import { Tokens } from "tokens.slint";
+
+export struct DeviceItem {
+    id: string,
+    name: string,
+    key-id: string,
+    created-at: string,
+    revoked: bool,
+}
+
+export struct ProviderItem {
+    kind: string,
+    healthy: bool,
+    relay-addr: string,
+    latency-ms: int,
+    error-msg: string,
+}
+
+// Square 6x6 status diode (Swiss Obsidian rule: no circular traffic lights)
+component StatusDiode inherits Rectangle {
+    in property <color> diode-color: Tokens.text-faint;
+    width: 6px;
+    height: 6px;
+    background: diode-color;
+}
+
+// Primary inverse ink button (.vk-btn--ink): #cdd6f4 -> hover #89dceb
+component InkButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 36px;
+    background: !enabled ? Tokens.surface-control : (touch.has-hover ? Tokens.accent : Tokens.text-primary);
+    border-width: 1px;
+    border-color: !enabled ? Tokens.seam : (touch.has-hover ? Tokens.accent : Tokens.text-primary);
+
+    Text {
+        text: label;
+        color: !enabled ? Tokens.text-dim : Tokens.text-on-accent;
+        font-size: 12px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Secondary keycap button (.vk-btn--keycap)
+component KeycapButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 32px;
+    background: touch.has-hover && enabled ? Tokens.surface-control-hover : Tokens.surface-control;
+    border-width: 1px;
+    border-color: danger && touch.has-hover ? Tokens.danger : Tokens.seam-strong;
+
+    Text {
+        text: label;
+        color: !enabled ? Tokens.text-faint : (danger ? Tokens.danger : Tokens.text-primary);
+        font-size: 11px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Top tab button with 2px Sky active indicator
+component NavTab inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 36px;
+    background: active ? Tokens.surface-elevated : (touch.has-hover ? Tokens.surface-control : Tokens.surface-panel);
+
+    Rectangle {
+        y: 0px;
+        width: 100%;
+        height: 2px;
+        background: active ? Tokens.accent : transparent;
+    }
+
+    Text {
+        text: label;
+        color: active ? Tokens.text-primary : Tokens.text-muted;
+        font-size: 12px;
+        font-weight: active ? 700 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "NetTurn // Home";
+    preferred-width: 820px;
+    preferred-height: 580px;
+    min-width: 720px;
+    min-height: 500px;
+    background: Tokens.surface-canvas;
+
+    // Live state bound from netturn-host IPC
+    in-out property <int> active-tab: 0; // 0 = Host, 1 = Devices, 2 = Transports
+    in property <bool> host-running: false;
+    in property <string> host-name: "NetTurn-Home";
+    in property <string> exit-mode: "direct";
+    in property <string> active-provider: "—";
+    in property <string> active-relay: "—";
+    in property <string> tunnel-addr: "—";
+    in property <string> traffic-text: "RX 0 B · TX 0 B";
+    in property <int> active-streams: 0;
+    in property <string> ipc-addr: "127.0.0.1:24067";
+    in property <string> uptime-text: "00:00:00";
+    in property <int> device-count: 0;
+    in property <string> last-error: "";
+    in property <string> status-note: "STANDBY · Демон не запущен";
+
+    // Pairing / Devices
+    in-out property <string> new-device-name: "";
+    in property <string> latest-invite-uri: "";
+    in property <image> invite-qr;
+    in property <bool> has-invite-qr: false;
+    in property <string> copy-feedback: "";
+    in property <[DeviceItem]> devices: [];
+
+    // Transports & Exit Settings (editable via /api/v1/config)
+    in-out property <string> cfg-vk-link: "";
+    in-out property <string> cfg-telemost-link: "";
+    in-out property <string> cfg-telemost-session: "";
+    in-out property <bool> cfg-use-upstream: false;
+    in-out property <string> cfg-upstream-addr: "127.0.0.1:10808";
+    in property <string> cfg-save-note: "";
+    in property <[ProviderItem]> providers: [];
+    in property <bool> checking-providers: false;
+
+    callback toggle-host();
+    callback refresh-all();
+    callback add-device(string);
+    callback revoke-device(string);
+    callback copy-invite-uri();
+    callback check-providers();
+    callback save-settings();
+
+    // Outer Swiss Obsidian chassis with 1px strong frame + 4 corner '+' crosshairs
+    Rectangle {
+        x: 12px;
+        y: 12px;
+        width: parent.width - 24px;
+        height: parent.height - 24px;
+        background: Tokens.surface-panel;
+        border-width: 1px;
+        border-color: Tokens.seam-strong;
+
+        // 4-corner Swiss crosshairs (+)
+        Text { x: 4px; y: 1px; text: "+"; color: Tokens.accent; font-size: 11px; font-weight: 700; }
+        Text { x: parent.width - 13px; y: 1px; text: "+"; color: Tokens.accent; font-size: 11px; font-weight: 700; }
+        Text { x: 4px; y: parent.height - 15px; text: "+"; color: Tokens.soul; font-size: 11px; font-weight: 700; }
+        Text { x: parent.width - 13px; y: parent.height - 15px; text: "+"; color: Tokens.soul; font-size: 11px; font-weight: 700; }
+
+        VerticalLayout {
+            padding: 1px;
+            spacing: 0px;
+
+            // TOP HEADER BAR (L1 Panel)
+            Rectangle {
+                height: 48px;
+                background: Tokens.surface-panel;
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+
+                        Image {
+                            source: @image-url("../assets/vokiry-mark.svg");
+                            width: 24px;
+                            height: 24px;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle { width: 1px; height: 20px; background: Tokens.seam-strong; y: 14px; }
+
+                        Text {
+                            text: "NETTURN // HOME";
+                            color: Tokens.text-primary;
+                            font-size: 14px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: "[ ZERO-VPS ]";
+                            color: Tokens.text-dim;
+                            font-size: 11px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: end;
+
+                        Rectangle {
+                            height: 24px;
+                            y: 12px;
+                            background: Tokens.surface-oled;
+                            border-width: 1px;
+                            border-color: Tokens.seam;
+
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 6px;
+                                alignment: center;
+
+                                StatusDiode {
+                                    y: 9px;
+                                    diode-color: host-running ? Tokens.success : Tokens.warning;
+                                }
+
+                                Text {
+                                    text: host-running ? "ONLINE" : "STANDBY";
+                                    color: host-running ? Tokens.success : Tokens.warning;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        KeycapButton {
+                            y: 8px;
+                            width: 84px;
+                            label: "ОБНОВИТЬ";
+                            clicked => { root.refresh-all(); }
+                        }
+                    }
+                }
+            }
+
+            // 1px seam
+            Rectangle { height: 1px; background: Tokens.seam; }
+
+            // NAVIGATION MATRIX TABS
+            HorizontalLayout {
+                height: 36px;
+                spacing: 1px;
+
+                NavTab {
+                    label: "01 // ХОСТ";
+                    active: active-tab == 0;
+                    clicked => { active-tab = 0; }
+                }
+                NavTab {
+                    label: "02 // УСТРОЙСТВА (" + device-count + ")";
+                    active: active-tab == 1;
+                    clicked => { active-tab = 1; }
+                }
+                NavTab {
+                    label: "03 // ТРАНСПОРТЫ";
+                    active: active-tab == 2;
+                    clicked => { active-tab = 2; }
+                }
+            }
+
+            // 1px seam
+            Rectangle { height: 1px; background: Tokens.seam; }
+
+            // MAIN CONTENT AREA
+            Rectangle {
+                vertical-stretch: 1;
+                background: Tokens.surface-canvas;
+
+                // TAB 0: HOST HERO MODULE
+                if active-tab == 0: VerticalLayout {
+                    padding: 14px;
+                    spacing: 12px;
+
+                    // Single Hero Module with 2px Sky -> Sapphire -> Mauve top light beam
+                    Rectangle {
+                        background: Tokens.surface-elevated;
+                        border-width: 1px;
+                        border-color: Tokens.seam-strong;
+
+                        // Top light beam (strictly only on 1 hero module)
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: 2px;
+                            background: @linear-gradient(90deg, Tokens.accent 0%, Tokens.accent-deep 50%, Tokens.soul 100%);
+                        }
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 12px;
+
+                            HorizontalLayout {
+                                alignment: space-between;
+
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    Text {
+                                        text: host-name;
+                                        color: Tokens.text-primary;
+                                        font-size: 20px;
+                                        font-weight: 700;
+                                    }
+                                    Text {
+                                        text: status-note;
+                                        color: Tokens.text-muted;
+                                        font-size: 12px;
+                                    }
+                                }
+
+                                InkButton {
+                                    width: 176px;
+                                    label: host-running ? "ОСТАНОВИТЬ ХОСТ" : "ЗАПУСТИТЬ ХОСТ";
+                                    clicked => { root.toggle-host(); }
+                                }
+                            }
+
+                            // 1px Swiss telemetry matrix (4 real live cells, zero fake numbers)
+                            Rectangle {
+                                background: Tokens.seam;
+                                border-width: 1px;
+                                border-color: Tokens.seam;
+
+                                HorizontalLayout {
+                                    spacing: 1px;
+
+                                    Rectangle {
+                                        background: Tokens.surface-panel;
+                                        VerticalLayout {
+                                            padding: 10px;
+                                            spacing: 4px;
+                                            Text { text: "[ РЕЖИМ ВЫХОДА ]"; color: Tokens.text-dim; font-size: 10px; font-weight: 600; }
+                                            Text { text: exit-mode; color: Tokens.telemetry; font-size: 14px; font-weight: 700; }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        background: Tokens.surface-panel;
+                                        VerticalLayout {
+                                            padding: 10px;
+                                            spacing: 4px;
+                                            Text { text: "[ ТРАНСПОРТ ]"; color: Tokens.text-dim; font-size: 10px; font-weight: 600; }
+                                            Text { text: active-provider; color: Tokens.accent; font-size: 14px; font-weight: 700; }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        background: Tokens.surface-panel;
+                                        VerticalLayout {
+                                            padding: 10px;
+                                            spacing: 4px;
+                                            Text { text: "[ УСТРОЙСТВА ]"; color: Tokens.text-dim; font-size: 10px; font-weight: 600; }
+                                            Text { text: device-count; color: Tokens.text-primary; font-size: 14px; font-weight: 700; }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        background: Tokens.surface-panel;
+                                        VerticalLayout {
+                                            padding: 10px;
+                                            spacing: 4px;
+                                            Text { text: "[ АПТАЙМ ]"; color: Tokens.text-dim; font-size: 10px; font-weight: 600; }
+                                            Text { text: uptime-text; color: Tokens.text-primary; font-size: 14px; font-weight: 700; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Recessed OLED telemetry well (L-1 #0b0b13)
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: Tokens.surface-oled;
+                        border-width: 1px;
+                        border-color: Tokens.seam;
+
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 8px;
+
+                            Text {
+                                text: "[ ТЕЛЕМЕТРИЯ ДЕМОНА ]";
+                                color: Tokens.text-dim;
+                                font-size: 10px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: "IPC API     : http://" + ipc-addr;
+                                color: Tokens.text-secondary;
+                                font-size: 12px;
+                            }
+                            Text {
+                                text: "TUNNEL UDP  : " + tunnel-addr + "  (потоки: " + active-streams + ")";
+                                color: Tokens.text-secondary;
+                                font-size: 12px;
+                            }
+                            Text {
+                                text: "TRAFFIC     : " + traffic-text;
+                                color: Tokens.telemetry;
+                                font-size: 12px;
+                            }
+                            Text {
+                                text: "RELAY ADDR  : " + active-relay;
+                                color: Tokens.text-secondary;
+                                font-size: 12px;
+                            }
+                            if last-error != "": Text {
+                                text: "LAST ERROR  : " + last-error;
+                                color: Tokens.danger;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            if last-error == "": Text {
+                                text: "STATE       : " + (host-running ? "Headless-демон активен, готов к приёму устройств." : "Нажмите «ЗАПУСТИТЬ ХОСТ» для старта фонового режима.");
+                                color: Tokens.text-muted;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+
+                // TAB 1: DEVICES & PAIRING
+                if active-tab == 1: VerticalLayout {
+                    padding: 14px;
+                    spacing: 12px;
+
+                    // Add device bar
+                    Rectangle {
+                        background: Tokens.surface-panel;
+                        border-width: 1px;
+                        border-color: Tokens.seam-strong;
+
+                        HorizontalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 34px;
+                                background: Tokens.surface-oled;
+                                border-width: 1px;
+                                border-color: Tokens.seam;
+
+                                TextInput {
+                                    x: 10px;
+                                    y: 8px;
+                                    width: parent.width - 20px;
+                                    height: 20px;
+                                    text <=> root.new-device-name;
+                                    color: Tokens.text-primary;
+                                    font-size: 12px;
+                                }
+                            }
+
+                            InkButton {
+                                width: 190px;
+                                height: 34px;
+                                label: "+ ДОБАВИТЬ УСТРОЙСТВО";
+                                enabled: host-running;
+                                clicked => { root.add-device(root.new-device-name); }
+                            }
+                        }
+                    }
+
+                    // Recessed OLED box for generated netturn://v1/... invite URI + scannable QR
+                    if latest-invite-uri != "": Rectangle {
+                        background: Tokens.surface-oled;
+                        border-width: 1px;
+                        border-color: Tokens.accent;
+
+                        HorizontalLayout {
+                            padding: 10px;
+                            spacing: 12px;
+
+                            if has-invite-qr: Rectangle {
+                                width: 112px;
+                                height: 112px;
+                                background: #ffffff;
+                                border-width: 1px;
+                                border-color: Tokens.seam-strong;
+
+                                Image {
+                                    x: 4px;
+                                    y: 4px;
+                                    width: 104px;
+                                    height: 104px;
+                                    source: invite-qr;
+                                    image-rendering: pixelated;
+                                }
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 6px;
+
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    Text {
+                                        text: "[ INVITE URI · СКАНИРУЙТЕ QR ИЛИ КОПИРУЙТЕ ]";
+                                        color: Tokens.accent;
+                                        font-size: 10px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                    KeycapButton {
+                                        width: 140px;
+                                        height: 26px;
+                                        label: copy-feedback != "" ? copy-feedback : "КОПИРОВАТЬ URI";
+                                        clicked => { root.copy-invite-uri(); }
+                                    }
+                                }
+
+                                Text {
+                                    text: latest-invite-uri;
+                                    color: Tokens.text-primary;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+
+                    // Authorized devices list
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: Tokens.surface-panel;
+                        border-width: 1px;
+                        border-color: Tokens.seam;
+
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 6px;
+
+                            Text {
+                                text: "[ АВТОРИЗОВАННЫЕ УСТРОЙСТВА ]";
+                                color: Tokens.text-dim;
+                                font-size: 10px;
+                                font-weight: 700;
+                            }
+
+                            if devices.length == 0: Text {
+                                text: host-running ? "Нет добавленных устройств. Введите имя (например, Pixel) и нажмите «+ ДОБАВИТЬ УСТРОЙСТВО»." : "Запустите хост, чтобы управлять устройствами.";
+                                color: Tokens.text-muted;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+
+                            for dev in devices: Rectangle {
+                                height: 42px;
+                                background: Tokens.surface-elevated;
+                                border-width: 1px;
+                                border-color: Tokens.seam;
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+                                    alignment: space-between;
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+
+                                        StatusDiode {
+                                            y: 18px;
+                                            diode-color: dev.revoked ? Tokens.danger : Tokens.success;
+                                        }
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            spacing: 2px;
+                                            Text {
+                                                text: dev.name + "  (" + dev.id + ")";
+                                                color: dev.revoked ? Tokens.text-faint : Tokens.text-primary;
+                                                font-size: 12px;
+                                                font-weight: 700;
+                                            }
+                                            Text {
+                                                text: "KeyID: " + dev.key-id + (dev.revoked ? " · ОТОЗВАН" : " · АКТИВЕН");
+                                                color: dev.revoked ? Tokens.danger : Tokens.text-dim;
+                                                font-size: 10px;
+                                            }
+                                        }
+                                    }
+
+                                    if !dev.revoked: KeycapButton {
+                                        y: 5px;
+                                        width: 96px;
+                                        label: "ОТОЗВАТЬ";
+                                        danger: true;
+                                        clicked => { root.revoke-device(dev.id); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // TAB 2: TRANSPORTS (VK Calls + Yandex Telemost + Exit settings)
+                if active-tab == 2: VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+
+                    // Editable transport links & exit config
+                    Rectangle {
+                        background: Tokens.surface-panel;
+                        border-width: 1px;
+                        border-color: Tokens.seam-strong;
+
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                alignment: space-between;
+                                Text {
+                                    text: "[ НАСТРОЙКИ ТРАНСПОРТОВ И ВЫХОДА ]";
+                                    color: Tokens.text-dim;
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                                if cfg-save-note != "": Text {
+                                    text: cfg-save-note;
+                                    color: Tokens.success;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { width: 120px; text: "VK Calls ссылка:"; color: Tokens.text-muted; font-size: 11px; vertical-alignment: center; }
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 28px;
+                                    background: Tokens.surface-oled;
+                                    border-width: 1px;
+                                    border-color: Tokens.seam;
+                                    TextInput {
+                                        x: 8px; y: 6px; width: parent.width - 16px; height: 18px;
+                                        text <=> root.cfg-vk-link;
+                                        color: Tokens.text-primary;
+                                        font-size: 11px;
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { width: 120px; text: "Телемост ссылка:"; color: Tokens.text-muted; font-size: 11px; vertical-alignment: center; }
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 28px;
+                                    background: Tokens.surface-oled;
+                                    border-width: 1px;
+                                    border-color: Tokens.seam;
+                                    TextInput {
+                                        x: 8px; y: 6px; width: parent.width - 16px; height: 18px;
+                                        text <=> root.cfg-telemost-link;
+                                        color: Tokens.text-primary;
+                                        font-size: 11px;
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { width: 120px; text: "Режим выхода:"; color: Tokens.text-muted; font-size: 11px; vertical-alignment: center; }
+                                KeycapButton {
+                                    width: 120px;
+                                    height: 28px;
+                                    label: cfg-use-upstream ? "UPSTREAM" : "DIRECT";
+                                    clicked => { root.cfg-use-upstream = !root.cfg-use-upstream; }
+                                }
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 28px;
+                                    background: Tokens.surface-oled;
+                                    border-width: 1px;
+                                    border-color: Tokens.seam;
+                                    TextInput {
+                                        x: 8px; y: 6px; width: parent.width - 16px; height: 18px;
+                                        text <=> root.cfg-upstream-addr;
+                                        color: cfg-use-upstream ? Tokens.text-primary : Tokens.text-faint;
+                                        font-size: 11px;
+                                    }
+                                }
+                                InkButton {
+                                    width: 120px;
+                                    height: 28px;
+                                    label: "СОХРАНИТЬ";
+                                    enabled: host-running;
+                                    clicked => { root.save-settings(); }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: space-between;
+
+                        Text {
+                            text: "Живая диагностика каналов (VK Calls → Яндекс Телемост)";
+                            color: Tokens.text-secondary;
+                            font-size: 12px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+
+                        KeycapButton {
+                            width: 160px;
+                            label: checking-providers ? "ПРОВЕРКА..." : "ПРОВЕРИТЬ КАНАЛЫ";
+                            enabled: host-running && !checking-providers;
+                            clicked => { root.check-providers(); }
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: Tokens.surface-oled;
+                        border-width: 1px;
+                        border-color: Tokens.seam;
+
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+
+                            if providers.length == 0: Text {
+                                text: host-running ? "Нажмите «ПРОВЕРИТЬ КАНАЛЫ» для живой диагностики настроенных ссылок VK Calls и Яндекс Телемост." : "Запустите хост для проверки доступности транспортов.";
+                                color: Tokens.text-muted;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+
+                            for p in providers: Rectangle {
+                                height: 52px;
+                                background: Tokens.surface-panel;
+                                border-width: 1px;
+                                border-color: Tokens.seam;
+
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 10px;
+                                    alignment: space-between;
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+
+                                        StatusDiode {
+                                            y: 23px;
+                                            diode-color: p.healthy ? Tokens.success : Tokens.danger;
+                                        }
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            spacing: 2px;
+                                            Text {
+                                                text: p.kind;
+                                                color: Tokens.text-primary;
+                                                font-size: 13px;
+                                                font-weight: 700;
+                                            }
+                                            Text {
+                                                text: p.healthy ? ("Relay: " + p.relay-addr) : p.error-msg;
+                                                color: p.healthy ? Tokens.telemetry : Tokens.danger;
+                                                font-size: 11px;
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: p.latency-ms + " ms";
+                                        color: Tokens.text-dim;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 1px seam + compact footer
+            Rectangle { height: 1px; background: Tokens.seam; }
+
+            Rectangle {
+                height: 26px;
+                background: Tokens.surface-panel;
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    alignment: space-between;
+
+                    Text {
+                        text: "VOKIRY // SWISS OBSIDIAN · GLACIAL HARMONY";
+                        color: Tokens.text-faint;
+                        font-size: 10px;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "HEADLESS IPC · LINUX + WINDOWS";
+                        color: Tokens.text-faint;
+                        font-size: 10px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}

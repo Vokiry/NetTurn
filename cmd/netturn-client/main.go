@@ -11,6 +11,7 @@ import (
 
 	"github.com/Vokiry/NetTurn/core"
 	"github.com/Vokiry/NetTurn/core/eventbus"
+	"github.com/Vokiry/NetTurn/core/homeclient"
 	"github.com/Vokiry/NetTurn/core/network"
 )
 
@@ -24,9 +25,11 @@ const banner = `
 `
 
 func main() {
-	peerFlag := flag.String("peer", "", "VPS server address (e.g. 1.2.3.4:56003)")
-	passFlag := flag.String("password", "", "Connection password / shared secret")
-	vkLinkFlag := flag.String("vk-link", "", "VK call invite link (https://vk.com/call/join/...)")
+	inviteFlag := flag.String("invite", "", "Zero-VPS Home Invite URI (netturn://v1/...) — runs rootless local SOCKS5/HTTP proxy")
+	bridgeAddrFlag := flag.String("bridge", "127.0.0.1:24066", "Local Dual Proxy address for -invite mode (SOCKS5 + HTTP CONNECT)")
+	peerFlag := flag.String("peer", "", "VPS or Home Host address (e.g. 1.2.3.4:56003)")
+	passFlag := flag.String("password", "", "Connection password / shared secret (legacy VPS mode)")
+	vkLinkFlag := flag.String("vk-link", "", "VK call invite link (legacy VPS mode)")
 	workersFlag := flag.Int("workers", 9, "Number of parallel TURN workers (default 9)")
 	obfsFlag := flag.String("obfs", "audio", "Obfuscation mode: audio (Opus) or video (VP8)")
 	tunFlag := flag.String("tun", "netturn0", "Name of TUN interface (Linux)")
@@ -36,21 +39,36 @@ func main() {
 
 	fmt.Print(banner)
 
+	// Новый режим Zero-VPS Home (Linux + Windows, без root): подключение по netturn://v1/...
+	if *inviteFlag != "" {
+		cli, err := homeclient.NewFromInvite(*inviteFlag, *peerFlag)
+		if err != nil {
+			fmt.Printf("\033[31m[!] Ошибка Invite URI:\033[0m %v\n", err)
+			os.Exit(1)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		if err := cli.Start(ctx, *bridgeAddrFlag); err != nil {
+			fmt.Printf("\033[31m[!] Не удалось подключиться к NetTurn Home:\033[0m %v\n", err)
+			os.Exit(1)
+		}
+		defer cli.Close()
+		fmt.Printf("\033[32m[✓]\033[0m Подключено к NetTurn Home Host!\n")
+		fmt.Printf("    Локальный SOCKS5 / HTTP прокси: \033[36m%s\033[0m\n", cli.ProxyAddr())
+		sigChan := make(chan os.Signal, 1)
+		signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+		<-sigChan
+		fmt.Println("\nОстановка клиента...")
+		return
+	}
+
 	if *peerFlag == "" || *passFlag == "" || *vkLinkFlag == "" {
 		fmt.Println("Usage:")
-		fmt.Println("  netturn-client -peer <ip:port> -password <pass> -vk-link <link> [options]")
+		fmt.Println("  Zero-VPS Home mode (Linux + Windows, no root):")
+		fmt.Println("    netturn-client -invite \"netturn://v1/...\" [-peer host:56003] [-bridge 127.0.0.1:24066]")
 		fmt.Println()
-		fmt.Println("Required flags:")
-		fmt.Println("  -peer      VPS server address (e.g. 198.51.100.1:56003)")
-		fmt.Println("  -password  Connection password")
-		fmt.Println("  -vk-link   VK Call invite link")
-		fmt.Println()
-		fmt.Println("Options:")
-		fmt.Println("  -workers   Number of TURN workers (default: 9)")
-		fmt.Println("  -obfs      Obfuscation mode: audio (default) or video")
-		fmt.Println("  -tun       TUN interface name (default: netturn0)")
-		fmt.Println("  -dns       DNS server (default: 77.88.8.8)")
-		fmt.Println("  -routes    Apply routing rules (default: true)")
+		fmt.Println("  Legacy VPS TUN mode (Linux):")
+		fmt.Println("    netturn-client -peer <ip:port> -password <pass> -vk-link <link> [options]")
 		os.Exit(1)
 	}
 
@@ -123,7 +141,14 @@ func main() {
 		}
 
 		if *routesFlag {
-			_ = routeMgr.ProtectIP(*peerFlag)
+			if err := routeMgr.ProtectIP(*peerFlag); err != nil {
+				fmt.Printf("\n\033[33m[!] Не удалось защитить маршрут к VPS:\033[0m %v\n", err)
+			}
+			for _, relayAddr := range engine.RelayAddrs() {
+				if err := routeMgr.ProtectIP(relayAddr); err != nil {
+					fmt.Printf("\n\033[33m[!] Не удалось защитить маршрут к релею %s:\033[0m %v\n", relayAddr, err)
+				}
+			}
 			if err := routeMgr.EnableTunnelRoutes(); err != nil {
 				fmt.Printf("\n\033[33m[!] Предупреждение маршрутизации (требуются права root/cap_net_admin):\033[0m %v\n", err)
 			}

@@ -150,13 +150,17 @@ func (e *Engine) Start(ctx context.Context) error {
 	if e.cfg.AndroidFd > 0 {
 		tunDev, err = rawtun.WrapFd(e.cfg.AndroidFd, e.cfg.MTU)
 	} else {
-		lt, lErr := rawtun.CreateLinuxTun(e.cfg.TunName, e.cfg.MTU)
+		lt, lErr := rawtun.CreatePlatformTun(e.cfg.TunName, e.cfg.MTU)
 		if lErr != nil {
 			err = lErr
 		} else {
-			// Прямая настройка IP и перевод интерфейса в UP через ioctl
-			_ = lt.Configure(assignedIP)
-			tunDev = lt
+			// Прямая настройка IP и перевод интерфейса в UP
+			if cErr := lt.Configure(assignedIP); cErr != nil {
+				_ = lt.Close()
+				err = fmt.Errorf("configure tun %s: %w", assignedIP, cErr)
+			} else {
+				tunDev = lt
+			}
 		}
 	}
 
@@ -294,6 +298,14 @@ func (e *Engine) Metrics() EngineMetrics {
 		TotalWorkers:  e.cfg.Workers,
 		UptimeSeconds: int64(now.Sub(e.startTime).Seconds()),
 	}
+}
+
+// RelayAddrs возвращает адреса TURN-релеев для защиты от петли маршрутизации (/32 исключения).
+func (e *Engine) RelayAddrs() []string {
+	if e.workerPool == nil {
+		return nil
+	}
+	return e.workerPool.RelayAddrs()
 }
 
 // Stop корректно останавливает туннель и освобождает ресурсы.

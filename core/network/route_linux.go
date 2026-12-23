@@ -1,3 +1,5 @@
+//go:build linux
+
 package network
 
 import (
@@ -115,40 +117,44 @@ func (m *RouteManager) ProtectIP(ip string) error {
 }
 
 // EnableTunnelRoutes включает перехват всего интернет-трафика через префиксы 0.0.0.0/1 и 128.0.0.0/1.
+// При ошибке на втором префиксе автоматически откатывает первый, чтобы не оставить систему без сети.
 func (m *RouteManager) EnableTunnelRoutes() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	applied := make([]string, 0, 2)
 	for _, prefix := range []string{"0.0.0.0/1", "128.0.0.0/1"} {
 		cmd := exec.Command("ip", "route", "replace", prefix, "dev", m.tunName)
 		if out, err := cmd.CombinedOutput(); err != nil {
+			for _, p := range applied {
+				_ = exec.Command("ip", "route", "del", p, "dev", m.tunName).Run()
+			}
 			return fmt.Errorf("enable tunnel route %s: %w (%s)", prefix, err, strings.TrimSpace(string(out)))
 		}
+		applied = append(applied, prefix)
 	}
 
 	m.isActive = true
 	return nil
 }
 
-// DisableTunnelRoutes удаляет туннельные префиксы и возвращает маршрутизацию в исходное состояние.
+// DisableTunnelRoutes удаляет туннельные префиксы и все защищённые /32-исключения.
 func (m *RouteManager) DisableTunnelRoutes() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.isActive {
-		return
+	if m.isActive {
+		for _, prefix := range []string{"0.0.0.0/1", "128.0.0.0/1"} {
+			_ = exec.Command("ip", "route", "del", prefix, "dev", m.tunName).Run()
+		}
+		m.isActive = false
 	}
 
-	for _, prefix := range []string{"0.0.0.0/1", "128.0.0.0/1"} {
-		_ = exec.Command("ip", "route", "del", prefix, "dev", m.tunName).Run()
-	}
-
-	// Удаляем защищенные /32 исключения
+	// Удаляем защищенные /32 исключения даже если EnableTunnelRoutes не успел завершиться.
 	for _, ip := range m.protectedIPs {
 		_ = exec.Command("ip", "route", "del", ip+"/32").Run()
 	}
 	m.protectedIPs = nil
-	m.isActive = false
 }
 
 // ParseIPv4 parses a dotted-decimal IPv4 address into uint32 big-endian.

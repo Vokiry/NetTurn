@@ -33,6 +33,11 @@ type ifreqMTU struct {
 	ifrMTU  int32
 }
 
+// CreatePlatformTun создает платформенный TUN-адаптер на Linux.
+func CreatePlatformTun(name string, mtu int) (ConfigurableTun, error) {
+	return CreateLinuxTun(name, mtu)
+}
+
 // CreateLinuxTun создает и регистрирует TUN-адаптер в ядре Linux.
 func CreateLinuxTun(name string, mtu int) (*LinuxTun, error) {
 	if mtu <= 0 {

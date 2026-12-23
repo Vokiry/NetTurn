@@ -1,0 +1,36 @@
+// Vokiry Design System — Swiss Obsidian (v1.0)
+// Palette: Glacial Harmony (Catppuccin Mocha · Sky + Mauve + Teal)
+// Strict 0px geometry, 1px Swiss seams, 6-step surface ladder.
+
+export global Tokens {
+    // 6-step Mocha surface ladder (90% screen budget)
+    out property <color> surface-oled:          #0b0b13; // L-1 Recessed OLED well
+    out property <color> surface-canvas:        #11111b; // L0  Crust — outer chassis
+    out property <color> surface-panel:         #181825; // L1  Mantle — grid cells & chrome
+    out property <color> surface-elevated:      #1e1e2e; // L2  Base — Hero module
+    out property <color> surface-control:       #313244; // L3  Surface0 — keycaps & inputs
+    out property <color> surface-control-hover: #45475a; // L4  Surface1 — hovered controls
+
+    // Swiss 1px seams
+    out property <color> seam:        #282a3b; // ~9.5% text over panel
+    out property <color> seam-strong: #393c52; // ~19% outer frame
+
+    // Typography hierarchy
+    out property <color> text-primary:   #cdd6f4;
+    out property <color> text-secondary: #bac2de;
+    out property <color> text-muted:     #a6adc8;
+    out property <color> text-dim:       #7f849c;
+    out property <color> text-faint:     #6c7086;
+    out property <color> text-on-accent: #11111b;
+
+    // Brand accents (2% Sky + 1% Mauve + Teal telemetry)
+    out property <color> accent:      #89dceb; // Sky
+    out property <color> accent-deep: #74c7ec; // Sapphire
+    out property <color> soul:        #cba6f7; // Mauve
+    out property <color> telemetry:   #94e2d5; // Teal
+
+    // Strict semantics
+    out property <color> success: #a6e3a1; // Green  — ONLINE / OK
+    out property <color> warning: #f9e2af; // Yellow — STANDBY / WARN
+    out property <color> danger:  #f38ba8; // Red    — ERROR / REVOKE
+}
